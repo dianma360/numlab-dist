@@ -1,0 +1,92 @@
+name: android-build
+
+# 数研社 APK 公开构建管线。
+# 本仓库（numlab-dist，公开）通过 NUMLAB_SOURCE_PAT 拉取私有源码仓库 dianma360/numlab
+# 在 runner 上构建；源码不进入本仓库，发布的只有 APK 产物。
+# 触发：手动 dispatch，选择源码分支/提交与构建类型。
+
+on:
+  workflow_dispatch:
+    inputs:
+      sourceRef:
+        description: '源码分支或提交（dianma360/numlab）'
+        required: true
+        default: 'dev'
+      buildType:
+        description: '构建类型'
+        required: true
+        default: 'debug'
+        type: choice
+        options: [debug, release]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private source
+        uses: actions/checkout@v4
+        with:
+          repository: dianma360/numlab
+          token: ${{ secrets.NUMLAB_SOURCE_PAT }}
+          ref: ${{ inputs.sourceRef }}
+          path: source
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode signing keystore
+        env:
+          BUILD_TYPE: ${{ inputs.buildType }}
+        working-directory: source
+        run: |
+          if [ "$BUILD_TYPE" = "release" ]; then
+            echo "${{ secrets.NUMLAB_RELEASE_KEYSTORE }}" | base64 -d > /tmp/numlab.p12
+            echo "NUMLAB_KEY_ALIAS=${{ secrets.NUMLAB_RELEASE_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "NUMLAB_STORE_PASSWORD=${{ secrets.NUMLAB_RELEASE_STORE_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            echo "${{ secrets.NUMLAB_DEBUG_KEYSTORE }}" | base64 -d > /tmp/numlab.p12
+            echo "NUMLAB_KEY_ALIAS=${{ secrets.NUMLAB_DEBUG_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "NUMLAB_STORE_PASSWORD=${{ secrets.NUMLAB_DEBUG_STORE_PASSWORD }}" >> "$GITHUB_ENV"
+          fi
+          echo "NUMLAB_STORE_FILE=/tmp/numlab.p12" >> "$GITHUB_ENV"
+          chmod 600 /tmp/numlab.p12
+
+      - name: Engine JVM tests
+        working-directory: source
+        run: ./gradlew :engine:jvmTest --console=plain
+
+      - name: Assemble APK
+        env:
+          BUILD_TYPE: ${{ inputs.buildType }}
+        working-directory: source
+        run: |
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew :apps:android:assembleRelease --console=plain
+          else
+            ./gradlew :apps:android:assembleDebug --console=plain
+          fi
+
+      - name: Verify signing certificate
+        env:
+          BUILD_TYPE: ${{ inputs.buildType }}
+        working-directory: source
+        run: |
+          APK=$(ls apps/android/build/outputs/apk/$BUILD_TYPE/*.apk | head -1)
+          echo "APK: $APK"
+          "$ANDROID_HOME/build-tools/"*/apksigner verify --print-certs "$APK" | head -6
+          sha256sum "$APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: numlab-${{ inputs.buildType }}
+          path: source/apps/android/build/outputs/apk/${{ inputs.buildType }}/*.apk
+          retention-days: 30
