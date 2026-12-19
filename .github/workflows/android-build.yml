@@ -22,6 +22,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout private source
         uses: actions/checkout@v4
@@ -98,7 +100,7 @@ jobs:
         working-directory: source
         run: |
           APK=$(ls apps/android/build/outputs/apk/release/*.apk | head -1)
-          VERSION=$(echo "$APK" | grep -oP '(?<=v)[0-9]+\.[0-9]+\.[0-9]+' || echo "0.0.0")
+          VERSION=$(grep -oP 'versionName = "\K[0-9.]+' apps/android/build.gradle.kts | head -1)
           cp "$APK" /tmp/numlab-release.apk
           # 固定 latest 标签：用户下载链接恒定，新构建覆盖旧资产
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
