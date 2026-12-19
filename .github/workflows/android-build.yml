@@ -104,7 +104,7 @@ jobs:
           VERSION=$(grep -oP 'versionName = "\K[0-9.]+' apps/android/build.gradle.kts | head -1)
           cp "$APK" /tmp/numlab-release.apk
           # 固定 latest 标签：用户下载链接恒定，新构建覆盖旧资产
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release delete latest --yes --cleanup-tag --repo "${{ github.repository }}" 2>/dev/null || true
           gh release create latest /tmp/numlab-release.apk \
             --title "数研社 v${VERSION}" \
             --notes "数研社 Android 正式版。下载 numlab-release.apk 安装（需允许安装未知来源应用）。仅供参考，不承诺中奖。" \
