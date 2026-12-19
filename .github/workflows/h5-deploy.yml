@@ -1,0 +1,90 @@
+name: h5-deploy
+
+# 数研社 H5 网页版部署管线。
+# 拉取私有源码构建 Web 版（Kotlin/JS 引擎 + vite），连同落地页一起部署到 GitHub Pages：
+#   /     落地页（本仓库根目录 index.html）
+#   /app/ H5 应用（vite base=/app/）
+# 触发：手动 dispatch。iOS 用户经 Safari「添加到主屏幕」使用，Android 用户也可直接在线用。
+
+on:
+  workflow_dispatch:
+    inputs:
+      sourceRef:
+        description: '源码分支或提交（dianma360/numlab）'
+        required: true
+        default: 'dev'
+
+permissions:
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private source
+        uses: actions/checkout@v4
+        with:
+          repository: dianma360/numlab
+          token: ${{ secrets.NUMLAB_SOURCE_PAT }}
+          ref: ${{ inputs.sourceRef }}
+          path: source
+
+      - name: Checkout dist (landing page)
+        uses: actions/checkout@v4
+        with:
+          path: dist-repo
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Engine Kotlin/JS compile
+        working-directory: source
+        run: ./gradlew :engine:compileProductionExecutableKotlinJs --console=plain
+
+      - name: Sync engine artifact
+        working-directory: source
+        run: sh scripts/sync-engine-web.sh
+
+      - name: Web dependencies
+        working-directory: source/apps/web
+        run: npm ci --no-audit --no-fund
+
+      - name: Web build
+        working-directory: source/apps/web
+        run: node node_modules/vite/bin/vite.js build
+
+      - name: Assemble pages content
+        run: |
+          mkdir -p _pages/app
+          cp dist-repo/index.html _pages/index.html
+          cp -r source/apps/web/dist/* _pages/app/
+          ls -la _pages _pages/app | head -20
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
