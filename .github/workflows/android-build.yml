@@ -83,7 +83,8 @@ jobs:
         run: |
           APK=$(ls apps/android/build/outputs/apk/$BUILD_TYPE/*.apk | head -1)
           echo "APK: $APK"
-          "$ANDROID_HOME/build-tools/"*/apksigner verify --print-certs "$APK" | head -6
+          APKSIGNER=$(ls -d "$ANDROID_HOME/build-tools/"*/ | sort -V | tail -1)/apksigner
+          "$APKSIGNER" verify --print-certs "$APK" | head -6
           sha256sum "$APK"
 
       - name: Upload APK artifact
